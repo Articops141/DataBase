@@ -9,6 +9,12 @@
 body{font:16px/1.5 system-ui,sans-serif;max-width:520px;margin:auto;padding:20px;overflow-wrap:anywhere}
 input,button{font:inherit;padding:8px;margin:4px 4px 4px 0;max-width:100%;box-sizing:border-box}
 li{list-style:none;border-bottom:1px solid #8886;padding:10px 0}ul{padding:0}
+#toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:#222;color:#fff;padding:12px 20px;border-radius:10px;border:1px solid #666;white-space:nowrap}
+#modal{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:20px;background:#0006;-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px);opacity:0;visibility:hidden;transition:opacity .3s,visibility .3s}
+#modal.open{opacity:1;visibility:visible}
+#modal .box{background:Canvas;color:CanvasText;border:1px solid #8886;border-radius:16px;padding:20px;max-width:340px;width:100%;text-align:center;transform:scale(.9);transition:transform .3s}
+#modal.open .box{transform:scale(1)}
+#yes{background:#c62828;color:#fff;border:0;border-radius:6px}
 </style>
 </head>
 <body>
@@ -35,6 +41,16 @@ const $ = id => document.getElementById(id);
 const say = t => $('st').textContent = t;
 let store, db;
 
+// Всплывающее окно внизу на 3 секунды
+let timer;
+function toast(text){
+  const t = $('toast');
+  t.textContent = text;
+  t.hidden = false;
+  clearTimeout(timer);
+  timer = setTimeout(() => t.hidden = true, 3000);
+}
+
 // Хранилище не принимает русские буквы в именах, поэтому имя кодируется
 const enc = n => btoa(String.fromCharCode(...new TextEncoder().encode(n))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=/g,'');
 const dec = k => new TextDecoder().decode(Uint8Array.from(atob(k.replace(/-/g,'+').replace(/_/g,'/')), c => c.charCodeAt(0)));
@@ -54,6 +70,34 @@ function loadPdf(){
   });
 }
 
+// Окно подтверждения удаления
+let target = null;
+function askDelete(key, name){
+  target = key;
+  $('what').textContent = name;
+  $('err').textContent = '';
+  $('yes').disabled = false;
+  $('modal').classList.add('open');
+}
+const closeModal = () => $('modal').classList.remove('open');
+$('no').onclick = closeModal;
+$('modal').onclick = e => { if(e.target === $('modal')) closeModal(); };
+$('yes').onclick = async () => {
+  $('yes').disabled = true;
+  $('err').textContent = 'Удаляю…';
+  try {
+    const r = await store.remove([target]);
+    if(r.error) throw r.error;
+    if(!r.data.length) throw new Error('Supabase не удалил файл. Проверьте правило доступа (SQL).');
+    closeModal();
+    toast('Файл удалён');
+    load();
+  } catch(e) {
+    $('err').textContent = 'Ошибка: ' + e.message;
+    $('yes').disabled = false;
+  }
+};
+  
 async function load(){
   const {data, error} = await store.list('', {limit:1000, sortBy:{column:'created_at', order:'desc'}});
   if(error) return say('Ошибка: ' + error.message);
@@ -72,12 +116,19 @@ async function load(){
     };
     const del = document.createElement('button');
     del.textContent = 'Удалить';
+    del.onclick = () => askDelete(f.name, name);
+    const see = document.createElement('button');
+    see.textContent = 'Открыть';
+    let view;
     del.onclick = async () => {
       if(!confirm('Удалить ' + name + '?')) return;
       const r = await store.remove([f.name]);
       if(r.error) say('Ошибка: ' + r.error.message);
       load();
     };
+    const del = document.createElement('button');
+    del.textContent = 'Удалить';
+    del.onclick = () => askDelete(f.name, name);
     const see = document.createElement('button');
     see.textContent = 'Открыть';
     let view;
@@ -124,6 +175,7 @@ async function load(){
       if(!n.toLowerCase().endsWith(ext.toLowerCase())) n += ext;
       const r = await store.move(f.name, f.name.split('.')[0] + '.' + enc(n.slice(-80)));
       if(r.error) return say('Ошибка: ' + r.error.message);
+      say('');
       say('Переименовано ✓');
       load();
     };
