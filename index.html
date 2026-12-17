@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Мои файлы</title>
+<style>
+:root{color-scheme:light dark}
+body{font:16px/1.5 system-ui,sans-serif;max-width:520px;margin:auto;padding:20px;overflow-wrap:anywhere}
+input,button{font:inherit;padding:8px;margin:4px 4px 4px 0;max-width:100%;box-sizing:border-box}
+li{list-style:none;border-bottom:1px solid #8886;padding:10px 0}ul{padding:0}
+</style>
+</head>
+<body>
+<h1>Мои файлы</h1>
+<div id="login">
+  <input id="email" type="email" placeholder="Почта">
+  <input id="pass" type="password" placeholder="Пароль">
+  <button id="enter">Войти</button>
+</div>
+<div id="app" hidden>
+  <input id="file" type="file" multiple>
+  <button id="exit">Выйти</button>
+  <ul id="list"></ul>
+</div>
+<p id="st"></p>
+<small>Версия 6</small>
+<noscript>Включите JavaScript</noscript>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+// ВСТАВЬТЕ СВОИ ДАННЫЕ МЕЖДУ КАВЫЧКАМИ
+const URL_ = 'ВАШ_PROJECT_URL';
+const KEY  = 'ВАШ_PUBLISHABLE_KEY';
+
+const $ = id => document.getElementById(id);
+const say = t => $('st').textContent = t;
+let store, db;
+
+// Хранилище не принимает русские буквы в именах, поэтому имя кодируется
+const enc = n => btoa(String.fromCharCode(...new TextEncoder().encode(n))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=/g,'');
+const dec = k => new TextDecoder().decode(Uint8Array.from(atob(k.replace(/-/g,'+').replace(/_/g,'/')), c => c.charCodeAt(0)));
+
+function show(on){ $('login').hidden = on; $('app').hidden = !on; if(on) load(); }
+
+// Библиотека для PDF загружается только при открытии PDF и не мешает входу
+const PDF = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+function loadPdf(){
+  if(window.pdfjsLib) return Promise.resolve();
+  return new Promise((ok, fail) => {
+    const sc = document.createElement('script');
+    sc.src = PDF + 'pdf.min.js';
+    sc.onload = () => { pdfjsLib.GlobalWorkerOptions.workerSrc = PDF + 'pdf.worker.min.js'; ok(); };
+    sc.onerror = () => { sc.remove(); fail(new Error('не загрузилась библиотека PDF')); };
+    document.head.append(sc);
+  });
+}
+
+async function load(){
+  const {data, error} = await store.list('', {limit:1000, sortBy:{column:'created_at', order:'desc'}});
+  if(error) return say('Ошибка: ' + error.message);
+  $('list').replaceChildren(...data.filter(f => f.id).map(f => {
+    let name = f.name;
+    try { name = dec(f.name.split('.')[1]); } catch(e) {}
+    const li = document.createElement('li');
+    const title = document.createElement('div');
+    title.textContent = name + ' (' + (f.metadata.size/1048576).toFixed(2) + ' МБ)';
+    const get = document.createElement('button');
+    get.textContent = 'Скачать';
+    get.onclick = async () => {
+      const r = await store.createSignedUrl(f.name, 60, {download:name});
+      if(r.error) return say('Ошибка: ' + r.error.message);
+      location.href = r.data.signedUrl;
+    };
+    const del = document.createElement('button');
+    del.textContent = 'Удалить';
+    del.onclick = async () => {
+      if(!confirm('Удалить ' + name + '?')) return;
+      const r = await store.remove([f.name]);
+      if(r.error) say('Ошибка: ' + r.error.message);
+      load();
+    };
+    const see = document.createElement('button');
+    see.textContent = 'Открыть';
+    let view;
+    see.onclick = async () => {
+      if(view){ view.remove(); view = null; see.textContent = 'Открыть'; return; }
+      const r = await store.createSignedUrl(f.name, 3600);
+      if(r.error) return say('Ошибка: ' + r.error.message);
+      const ext = name.split('.').pop().toLowerCase();
+      if(ext === 'pdf'){
+        const box = view = document.createElement('div');
+        box.textContent = 'Открываю PDF…';
+        li.append(box);
+        see.textContent = 'Закрыть';
+        try {
+          await loadPdf();
+          const pdf = await pdfjsLib.getDocument({url:r.data.signedUrl, isEvalSupported:false}).promise;
+          box.textContent = '';
+          for(let i = 1; i <= pdf.numPages && box.isConnected; i++){
+            const page = await pdf.getPage(i);
+            const vp = page.getViewport({scale:1.5});
+            const c = document.createElement('canvas');
+            c.width = vp.width; c.height = vp.height;
+            c.style.cssText = 'display:block;width:100%;margin-top:8px';
+            box.append(c);
+            await page.render({canvasContext:c.getContext('2d'), viewport:vp}).promise;
+          }
+        } catch(e) { box.textContent = 'Не удалось открыть PDF: ' + e.message; }
+        return;
+      }
+      const tag = /^(jpe?g|png|gif|webp|svg|heic)$/.test(ext) ? 'img' : /^(mp4|mov|webm)$/.test(ext) ? 'video' : /^(mp3|m4a|wav|ogg)$/.test(ext) ? 'audio' : ext === 'txt' ? 'iframe' : 'a';
+      view = document.createElement(tag);
+      if(tag === 'a'){ view.href = r.data.signedUrl; view.target = '_blank'; view.textContent = 'Открыть в новой вкладке'; }
+      else { view.src = r.data.signedUrl; view.controls = true; }
+      view.style.cssText = 'display:block;max-width:100%;margin-top:8px';
+      li.append(view);
+      see.textContent = 'Закрыть';
+    };
+    li.append(title, see, get, del);
+    return li;
+  }));
+}
+
+try {
+  db = supabase.createClient(URL_, KEY);
+  store = db.storage.from('files');
+  db.auth.getSession().then(r => show(!!r.data.session));
+} catch(e) { say('Проверьте URL и ключ в коде: ' + e.message); }
+
+$('enter').onclick = async () => {
+  say('Вхожу…');
+  try {
+    const {error} = await db.auth.signInWithPassword({email:$('email').value.trim(), password:$('pass').value});
+    if(error) return say('Не вышло войти: ' + error.message);
+    say(''); show(true);
+  } catch(e) { say('Ошибка: ' + e.message); }
+};
+$('exit').onclick = async () => { await db.auth.signOut(); $('list').replaceChildren(); show(false); };
+$('file').onchange = async () => {
+  const errors = [];
+  for(const f of $('file').files){
+    say('Загружаю ' + f.name + '…');
+    const r = await store.upload(Date.now() + '.' + enc(f.name.slice(-80)), f);
+    if(r.error) errors.push(f.name + ': ' + r.error.message);
+  }
+  say(errors.length ? errors.join('; ') : 'Готово ✓');
+  $('file').value = '';
+  load();
+};
+</script>
+</body>
+</html>
