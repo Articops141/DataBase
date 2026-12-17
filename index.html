@@ -30,12 +30,22 @@ li{list-style:none;border-bottom:1px solid #8886;padding:10px 0}ul{padding:0}
   <ul id="list"></ul>
 </div>
 <p id="st"></p>
+<div id="modal">
+  <div class="box" role="dialog" aria-modal="true">
+    <p><b>Удалить файл?</b></p>
+    <p id="what"></p>
+    <button id="no">Отмена</button>
+    <button id="yes">Подтвердить удаление</button>
+    <p id="err"></p>
+  </div>
+</div>
+<div id="toast" role="status" hidden></div>
 <noscript>Включите JavaScript</noscript>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
 // ВСТАВЬТЕ СВОИ ДАННЫЕ МЕЖДУ КАВЫЧКАМИ
-const URL_ = 'ВАШ_PROJECT_URL';
-const KEY  = 'ВАШ_PUBLISHABLE_KEY';
+const URL_ = 'https://uafcualdhepmdplobbkl.supabase.co';
+const KEY  = 'sb_publishable_eogOlNg0-PIQhKzdb4gX4w_ddX8tZqy';
 
 const $ = id => document.getElementById(id);
 const say = t => $('st').textContent = t;
@@ -97,7 +107,7 @@ $('yes').onclick = async () => {
     $('yes').disabled = false;
   }
 };
-  
+
 async function load(){
   const {data, error} = await store.list('', {limit:1000, sortBy:{column:'created_at', order:'desc'}});
   if(error) return say('Ошибка: ' + error.message);
@@ -113,18 +123,6 @@ async function load(){
       const r = await store.createSignedUrl(f.name, 60, {download:name});
       if(r.error) return say('Ошибка: ' + r.error.message);
       location.href = r.data.signedUrl;
-    };
-    const del = document.createElement('button');
-    del.textContent = 'Удалить';
-    del.onclick = () => askDelete(f.name, name);
-    const see = document.createElement('button');
-    see.textContent = 'Открыть';
-    let view;
-    del.onclick = async () => {
-      if(!confirm('Удалить ' + name + '?')) return;
-      const r = await store.remove([f.name]);
-      if(r.error) say('Ошибка: ' + r.error.message);
-      load();
     };
     const del = document.createElement('button');
     del.textContent = 'Удалить';
@@ -176,10 +174,10 @@ async function load(){
       const r = await store.move(f.name, f.name.split('.')[0] + '.' + enc(n.slice(-80)));
       if(r.error) return say('Ошибка: ' + r.error.message);
       say('');
-      say('Переименовано ✓');
+      toast('Файл переименован');
       load();
     };
-    li.append(title, see, get, del);
+    li.append(title, see, get, ren, del);
     return li;
   }));
 }
