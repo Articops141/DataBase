@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Мои файлы</title>
+<title>Хранилище данных</title>
 <style>
 :root{color-scheme:light dark}
 body{font:16px/1.5 system-ui,sans-serif;max-width:520px;margin:auto;padding:20px;overflow-wrap:anywhere}
@@ -24,7 +24,6 @@ li{list-style:none;border-bottom:1px solid #8886;padding:10px 0}ul{padding:0}
   <ul id="list"></ul>
 </div>
 <p id="st"></p>
-<small>Версия 6</small>
 <noscript>Включите JavaScript</noscript>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
@@ -115,6 +114,18 @@ async function load(){
       view.style.cssText = 'display:block;max-width:100%;margin-top:8px';
       li.append(view);
       see.textContent = 'Закрыть';
+    };
+    const ren = document.createElement('button');
+    ren.textContent = 'Переименовать';
+    ren.onclick = async () => {
+      let n = (prompt('Новое имя файла', name) || '').trim();
+      if(!n || n === name) return;
+      const ext = name.includes('.') ? name.slice(name.lastIndexOf('.')) : '';
+      if(!n.toLowerCase().endsWith(ext.toLowerCase())) n += ext;
+      const r = await store.move(f.name, f.name.split('.')[0] + '.' + enc(n.slice(-80)));
+      if(r.error) return say('Ошибка: ' + r.error.message);
+      say('Переименовано ✓');
+      load();
     };
     li.append(title, see, get, del);
     return li;
